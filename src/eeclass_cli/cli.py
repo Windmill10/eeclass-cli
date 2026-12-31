@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import getpass
 import json
 import os
 import re
@@ -13,8 +14,17 @@ from pathlib import Path
 import requests
 
 from . import __version__, api, fmt, parse
-from .session import (Client, EeclassError, LoginError, NoCredentials, Paths, forget_credentials,
-                      load_credentials, read_config, save_credentials)
+from .session import (
+    START,
+    Client,
+    EeclassError,
+    LoginError,
+    Paths,
+    SessionExpired,
+    forget_password,
+    open_in_browser,
+    saved_password,
+)
 
 FILE_URL = re.compile(r"/filedownload/\d+|/media/docDownload/\d+|/sys/read_attach")
 
@@ -35,43 +45,62 @@ def is_location(target: str) -> bool:
 
 # ---------------------------------------------------------------- account
 
-def cmd_setup(args, client: Client) -> int:
-    store = save_credentials(client.paths, args.id)
-    where = {"keychain": "the macOS Keychain", "keyring": "the system keyring",
-             "file": f"{client.paths.credentials} (readable only by you)"}[store]
-    print(f"Saved to {where}. Testing the login ...")
-    client.login(force=True)
-    print("Login works. Try: eeclass todo")
-    return 0
+LOGIN_STEPS = """\
+1. Log in to eeclass in your browser{opened}
+     {url}
+2. On the eeclass page, open the developer tools: F12, or Cmd+Option+I on a Mac.
+3. Chrome, Edge:  Application > Cookies > https://eeclass.nthu.edu.tw
+   Firefox:       Storage > Cookies > https://eeclass.nthu.edu.tw
+4. Copy the value of PHPSESSID and paste it here. It works like a password: do not share it.
+"""
+
+
+def interactive_login(client: Client, browser: bool = True) -> None:
+    opened = browser and open_in_browser(START)
+    err(LOGIN_STEPS.format(url=START, opened=" (the page is opening now):" if opened else ":"))
+    client.login(getpass.getpass("PHPSESSID (hidden as you paste): "))
 
 
 def cmd_login(args, client: Client) -> int:
-    did = client.login(force=args.force)
-    print("Logged in (new session)." if did else "Already logged in.")
+    if not sys.stdin.isatty():
+        client.login(sys.stdin.readline())
+    else:
+        if not args.force:
+            try:
+                client.ensure_login()
+                print("Already logged in.")
+                return 0
+            except SessionExpired:
+                pass
+        interactive_login(client, browser=not args.no_browser)
+    print("Logged in. Try: eeclass todo")
+    where = saved_password(client.paths)
+    if where:
+        print(f"\nAn older version saved your NTHU password in {where}. It is not used any more; "
+              "delete it with: eeclass forget-password")
     return 0
 
 
 def cmd_logout(args, client: Client) -> int:
-    if client.paths.cookies.exists():
-        client.paths.cookies.unlink()
-    print("Logged out (session cookies deleted).")
-    if args.forget:
-        removed = forget_credentials(client.paths)
-        print("Removed saved login: " + (", ".join(removed) if removed else "nothing was saved"))
+    client.paths.cookies.unlink(missing_ok=True)
+    print("Logged out (session cookie deleted).")
+    return 0
+
+
+def cmd_forget_password(args, client: Client) -> int:
+    where = forget_password(client.paths)
+    print(f"Deleted the NTHU password an older version saved in {where}." if where
+          else "No password from an older version is saved.")
     return 0
 
 
 def cmd_status(args, client: Client) -> int:
-    cfg = read_config(client.paths)
-    try:
-        sid, _ = load_credentials(client.paths)
-        saved = f"saved for {sid}" + (f" ({cfg['store']})" if cfg.get("store") else "")
-    except LoginError:
-        saved = "none (run: eeclass setup)"
     ok = client.paths.cookies.exists() and client.session_valid()
-    print(f"Login:   {saved}")
-    print(f"Session: {'valid' if ok else 'not logged in (logs in automatically when needed)'}")
+    print(f"Session: {'valid' if ok else 'not logged in (run: eeclass login)'}")
     print(f"Files:   {client.paths.root}")
+    where = saved_password(client.paths)
+    if where:
+        print(f"Note:    an older version saved your password in {where}; delete it with: eeclass forget-password")
     return 0 if ok else 1
 
 
@@ -368,7 +397,7 @@ def cmd_get(args, client: Client) -> int:
 
 
 def cmd_cookiejar(args, client: Client) -> int:
-    client.login()
+    client.ensure_login()
     print(client.paths.cookies)
     return 0
 
@@ -377,7 +406,7 @@ def cmd_cookiejar(args, client: Client) -> int:
 
 EXAMPLES = """\
 examples:
-  eeclass setup                        save your student ID and password (once)
+  eeclass login                        log in with the session of your browser
   eeclass todo                         upcoming deadlines you have not submitted yet
   eeclass courses                      your courses this semester
   eeclass hw "data structures"         homework of a course (ID, code or part of the name)
@@ -400,8 +429,9 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(fn=fn)
         return sp
 
-    sp = add("setup", cmd_setup, "save your NTHU student ID and password, then test the login")
-    sp.add_argument("--id", help="student ID (asked for if omitted)")
+    sp = add("login", cmd_login, "log in with the session of your browser (shows how)")
+    sp.add_argument("--force", action="store_true", help="log in even if the session is valid")
+    sp.add_argument("--no-browser", action="store_true", help="do not open the login page")
     sp = add("todo", cmd_todo, "upcoming deadlines across all courses (submitted ones hidden)")
     sp.add_argument("-a", "--all", action="store_true", help="also show items you already submitted")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
@@ -432,17 +462,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-m", "--message", help="text to put in the submission's content field")
     sp.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     sp.add_argument("--dry-run", action="store_true", help="check everything but upload nothing")
-    sp = add("login", cmd_login, "log in now (normally automatic)")
-    sp.add_argument("--force", action="store_true", help="log in even if the session is valid")
-    sp = add("logout", cmd_logout, "delete the session cookies")
-    sp.add_argument("--forget", action="store_true", help="also delete the saved password")
-    add("status", cmd_status, "show the saved login and whether the session is valid")
+    add("logout", cmd_logout, "delete the saved session")
+    add("forget-password", cmd_forget_password, "delete the NTHU password that version 0.1 saved")
+    add("status", cmd_status, "show whether the session is valid and where files are kept")
     sp = add("get", cmd_get, "fetch any eeclass page or file as-is (for scripts)")
     sp.add_argument("target", help="eeclass path like /course/34567, or a full URL")
     sp.add_argument("-o", "--output", help="write the raw bytes to this file")
     sp.add_argument("-t", "--text", action="store_true", help="print the page as readable text")
     sp.add_argument("-l", "--links", action="store_true", help="like --text, with <url> after each link")
-    add("cookiejar", cmd_cookiejar, "log in if needed and print the cookie file path (for curl -b)")
+    add("cookiejar", cmd_cookiejar, "check the session and print the cookie file path (for curl -b)")
     return p
 
 
@@ -468,11 +496,15 @@ def main(argv: list[str] | None = None) -> None:
         client = Client(Paths())
         try:
             code = args.fn(args, client)
-        except NoCredentials as e:
-            if args.fn is cmd_setup or not sys.stdin.isatty():
-                raise LoginError(f"{e}; run: eeclass setup") from e
-            err(f"First, save your eeclass login ({e}).")
-            save_credentials(client.paths)
+        except SessionExpired as e:
+            if client.posted:
+                # Running the command again could hand in the same files twice.
+                raise LoginError(f"{e}. It ended partway through; run eeclass login, then check the "
+                                 "homework page before submitting again") from e
+            if not sys.stdin.isatty():
+                raise LoginError(f"{e}; run: eeclass login") from e
+            err(f"eeclass: {e}.")
+            interactive_login(client)
             code = args.fn(args, client)
     except KeyboardInterrupt:
         err("Interrupted.")

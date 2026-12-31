@@ -1,0 +1,8 @@
+{
+  "name": "eeclass",
+  "description": "Read NTHU eeclass (deadlines, homework, announcements, materials) and submit homework through the eeclass CLI",
+  "version": "0.2.0",
+  "author": { "name": "Windmill10" },
+  "homepage": "https://github.com/Windmill10/eeclass-cli",
+  "license": "MIT"
+}

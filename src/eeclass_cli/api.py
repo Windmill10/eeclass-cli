@@ -100,10 +100,10 @@ def safe_name(name: str) -> str:
 
 def filename_from(headers, url: str, fallback: str = "") -> str:
     cd = headers.get("Content-Disposition", "")
-    m = re.search(r"filename\*\s*=\s*([\w-]*)'[^']*'([^;]+)", cd, re.I)
+    m = re.search(r"filename\*\s*=\s*([\w-]*)'[^']*'([^;]+)", cd, re.IGNORECASE)
     if m:
         return safe_name(unquote(m.group(2).strip().strip('"'), encoding=m.group(1) or "utf-8"))
-    m = re.search(r'filename\s*=\s*"([^"]*)"', cd, re.I) or re.search(r"filename\s*=\s*([^;]+)", cd, re.I)
+    m = re.search(r'filename\s*=\s*"([^"]*)"', cd, re.IGNORECASE) or re.search(r"filename\s*=\s*([^;]+)", cd, re.IGNORECASE)
     if m:
         name = m.group(1).strip()
         try:  # requests decodes headers as latin-1; eeclass sends raw UTF-8 bytes

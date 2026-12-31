@@ -1,7 +1,6 @@
 import datetime as dt
 
 from eeclass_cli import api, fmt
-from eeclass_cli.session import _page_errors
 
 
 def test_width_and_truncate():
@@ -26,12 +25,3 @@ def test_filename_from_headers():
     assert api.filename_from({"Content-Disposition": "attachment; filename*=UTF-8''%E5%A0%B1.pdf"}, url) == "報.pdf"
     assert api.filename_from({}, url, "Spec.pdf") == "Spec.pdf"
     assert api.filename_from({"Content-Disposition": 'attachment; filename="a/b:c.pdf"'}, url) == "a_b_c.pdf"
-
-
-def test_captcha_label_is_not_an_error():
-    # A failed login page shows the captcha field label; only the real error line may count.
-    page = "<form><label>驗證碼</label><div class='err'>帳號或密碼錯誤</div></form>"
-    errors = _page_errors(page)
-    assert errors == ["帳號或密碼錯誤"]
-    assert not any("驗證碼" in e for e in errors)
-    assert any("驗證碼" in e for e in _page_errors("<div>驗證碼錯誤</div>"))

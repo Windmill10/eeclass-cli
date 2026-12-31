@@ -1,0 +1,12 @@
+{
+  "name": "eeclass-cli",
+  "description": "The eeclass skill for NTHU students",
+  "owner": { "name": "Windmill10" },
+  "plugins": [
+    {
+      "name": "eeclass",
+      "source": "./",
+      "description": "Read NTHU eeclass (deadlines, homework, announcements, materials) and submit homework through the eeclass CLI"
+    }
+  ]
+}
