@@ -13,10 +13,8 @@ Due               Left      Course    Title             Status         ID
 1 submitted item(s) hidden; eeclass todo --all shows them.
 ```
 
-Login is automatic. It goes through the NTHU Academic Information System (校務資訊系統) OAuth
-page and reads its 4-digit captcha with [ddddocr](https://github.com/sml2h3/ddddocr), so once your
-student ID and password are saved, every command just works. The session is reused until it
-expires, and then the tool logs in again by itself.
+You log in in your own browser and hand the session to the tool, which reuses it for every
+command until it expires. It never asks for, sees or stores your NTHU password.
 
 Unofficial; not affiliated with NTHU. Works on macOS, Linux, WSL and Windows.
 
@@ -34,25 +32,36 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 Then install eeclass-cli:
 
 ```sh
-uv tool install --python 3.12 git+https://github.com/Windmill10/eeclass-cli
+uv tool install git+https://github.com/Windmill10/eeclass-cli
 ```
-
-`--python 3.12` matters: the captcha reader needs onnxruntime, which has no build for the newest
-Python releases yet, and uv fetches 3.12 for this tool without touching your other Pythons.
-The installed tool takes about 450 MB, mostly the OCR model and its runtime (onnxruntime,
-OpenCV).
 
 Update later with `uv tool upgrade eeclass-cli`; remove it with `uv tool uninstall eeclass-cli`.
 
-## First run
+## Logging in
 
 ```sh
-eeclass setup
+eeclass login
 ```
 
-This asks for your student ID (學號) and your NTHU password (the one for 校務資訊系統),
-stores them, and tests the login. If you skip this step, the first command that needs a login
-asks for them instead.
+1. The NTHU login page opens in your browser. Log in as usual.
+2. On the eeclass page, open the developer tools: F12, or Cmd+Option+I on a Mac.
+3. Go to Application > Cookies > `https://eeclass.nthu.edu.tw` (in Firefox: Storage > Cookies).
+4. Copy the value of `PHPSESSID` and paste it into the terminal.
+
+That value works like a password: whoever has it is logged in as you, so do not share it.
+
+A session ends when it has not been used for some hours, typically overnight, or when you log out
+of eeclass in that browser. The next command you type then shows these steps again.
+
+To log in less often, keep the session in use. On a computer that stays on, this crontab line does
+it with one request an hour (`crontab -e`; use the path that `which eeclass` prints):
+
+```
+0 * * * * ~/.local/bin/eeclass status >/dev/null 2>&1
+```
+
+**Why not automatic?** NTHU's login page uses Cloudflare Turnstile to check that a person is
+logging in with a normal browser. This tool does not try to get around that.
 
 ## Commands
 
@@ -67,8 +76,10 @@ asks for them instead.
 | `eeclass download COURSE [#]` | Download every material of a course into a folder named after it (run again to fetch only what changed; `--homework` adds homework attachments), or only material `#` from `eeclass materials` |
 | `eeclass download ID-or-URL` | Download a homework's attachments, a page's attachments, or a single file |
 | `eeclass submit ID FILE...` | Hand in files; shows the homework, deadline and files and asks before uploading. `--dry-run` checks without uploading |
-| `eeclass status` | Shows the saved login, whether the session is valid, and where files are kept |
-| `eeclass logout [--forget]` | Deletes the session; `--forget` also deletes the saved password |
+| `eeclass login` | Log in with the session of your browser (see above) |
+| `eeclass status` | Shows whether the session is valid and where files are kept |
+| `eeclass logout` | Deletes the saved session |
+| `eeclass forget-password` | Deletes the NTHU password that version 0.1 saved |
 
 `COURSE` can be the eeclass course ID (`34567`), the course code (`CS135601`), part of the name
 (`structures`, `資料`), or the initials of the English name (`ds` for Data Structures).
@@ -77,28 +88,33 @@ List commands take `--json` for scripting. For anything not covered, `eeclass ge
 any eeclass page with your session (`--text` for readable text, `-o FILE` to save it), and
 `curl -b "$(eeclass cookiejar)" URL` lets other tools use the session.
 
-## Where your password goes
+## Use it from Claude Code
 
-| System | Storage |
-| --- | --- |
-| macOS | Your login Keychain (item `eeclass-nthu`) |
-| Windows | Windows Credential Manager |
-| Linux desktop | The system keyring (GNOME Keyring / KWallet) |
-| WSL, servers without a keyring | A file only you can read (mode 600) in `~/.config/eeclass/` |
+The repository is also a Claude Code plugin with an `eeclass` skill, so you can ask things like
+"what is due this week?" or "download the slides of my algorithms course". With the tool
+installed, run these in Claude Code:
 
-The password is only ever sent to NTHU's own login page. Session cookies live in
-`~/.config/eeclass/cookies.txt` (`%APPDATA%\eeclass` on Windows). Set `EECLASS_HOME` to use a
-different folder.
+```
+/plugin marketplace add Windmill10/eeclass-cli
+/plugin install eeclass@eeclass-cli
+```
+
+The skill tells Claude to submit homework only when you ask for that specific homework.
+
+## What is stored on your computer
+
+Only the session cookie, in `~/.config/eeclass/cookies.txt` (`%APPDATA%\eeclass` on Windows). On
+macOS and Linux the file is readable only by you. Set `EECLASS_HOME` to use a different folder.
+
+**Upgrading from 0.1?** That version stored your NTHU password. It is no longer used;
+`eeclass forget-password` deletes it.
 
 ## Notes
 
-- If NTHU rejects the login (wrong password, locked account), the tool stops right away instead
-  of retrying, so it cannot lock your account. A misread captcha is simply retried with a new
-  captcha.
 - `submit` creates a new submission. Changing a submission you already made is not supported;
   use the website for that.
 - The tool reads eeclass's HTML pages, so a redesign of eeclass can break a command. Please open
-  an issue with the command and error.
+  an issue with the command and error, but never include your cookies.
 
 ## Development
 

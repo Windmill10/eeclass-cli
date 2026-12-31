@@ -1,0 +1,19 @@
+name: Something does not work
+description: A command fails or shows wrong information
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Never paste cookies, your password, or pages with other people's data.
+  - type: textarea
+    attributes:
+      label: Command and output
+      description: The command you ran and everything it printed
+      render: text
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: System
+      description: Your OS (macOS, Windows, WSL, Linux), browser, and the output of `eeclass --version`
+    validations:
+      required: true
